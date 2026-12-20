@@ -1,0 +1,94 @@
+# ============================================================
+# LocalFaceLab .gitignore
+# 原则：人脸图片、特征、索引、模型权重、备份包一律不进版本库
+# ============================================================
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.log
+logs/
+
+# ---------- 密钥与本地覆盖配置 ----------
+.env
+.env.*
+!.env.example
+configs/*.local.yaml
+configs/*local*.yaml
+frontend/.env.local
+frontend/.env.*.local
+
+# ---------- Node / Vite 前端 ----------
+node_modules/
+frontend/dist/
+frontend/.vite/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+# 锁文件建议提交，保证两端构建一致
+!package-lock.json
+!pnpm-lock.yaml
+!yarn.lock
+
+# ---------- 敏感业务数据（禁止提交）----------
+# 身份图片、对齐图、原图、视频、待分配池、数据库、FAISS 索引
+data/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+indexes/
+*.faiss
+*.index
+*.npy
+command.md
+docs/GIT_COMMIT.md
+docs/INTRO_en.md
+docs/INTRO_zh_CN.md
+
+# ---------- 模型权重（第三方许可，仅限非商业研究）----------
+# 权重不随仓库分发，请按官方渠道自行获取并遵守对应许可
+models/
+*.onnx
+*.pth
+*.pt
+*.ckpt
+*.params
+*.mxnet
+
+# ---------- 备份与导出包 ----------
+# 管理页「创建备份」「导出 zip」「身份包」产物可能包含人脸图片
+*.zip
+*.tar
+*.tar.gz
+*.7z
+
+# ---------- IDE / 操作系统 ----------
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini

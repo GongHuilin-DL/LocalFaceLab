@@ -1,0 +1,9 @@
+numpy>=1.24,<2.0        # <2.0 for onnxruntime/insightface compatibility
+opencv-python>=4.8
+Pillow>=10.0
+PyYAML>=6.0
+tqdm>=4.65
+pydantic>=2.5
+SQLAlchemy>=2.0         # Phase 3 (identity/sample/embedding tables)
+requests>=2.31
+scikit-learn>=1.1

@@ -1,0 +1,9 @@
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+pytest>=8
+httpx>=0.26
+matplotlib>=3.8         # optional ROC plots
+gdown>=5.0              # optional: fetch AdaFace checkpoints from Google Drive
+nvidia-ml-py>=11.0      # optional: pynvml for VRAM reporting
+psutil>=5.9

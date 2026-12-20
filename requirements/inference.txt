@@ -1,0 +1,4 @@
+# PyTorch installed separately with the CUDA index (see docs/PHASE1_GUIDE.md)
+onnxruntime-gpu>=1.17
+insightface>=0.7.3
+faiss-cpu>=1.7.4        # Windows native: CPU index first; faiss-gpu under WSL2/Linux later

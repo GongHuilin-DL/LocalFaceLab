@@ -1,0 +1,51 @@
+MIT License
+
+Copyright (c) 2026 LocalFaceLab contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+SCOPE AND THIRD-PARTY ASSETS NOTICE（许可范围与第三方资产声明）
+本段为范围说明，不修改上述 MIT 条款。
+================================================================================
+
+1. 本 MIT 许可仅覆盖本仓库中由本项目编写的代码与文档。
+
+2. 本仓库不包含、也不通过 MIT 许可授予以下资产的任何权利：
+   - 预训练模型权重（如 InsightFace buffalo_l / antelopev2、AdaFace、
+     MagFace 等管线权重），以及由这些权重衍生的静态权重文件；
+   - 训练数据集与评测数据集（含标注、图像清单、原图与对齐图）；
+   - 运行时产生的用户人脸图片、人脸特征向量、FAISS 索引与备份包。
+   上述内容由 .gitignore 排除，不随本仓库分发。
+
+3. InsightFace 官方声明：其推理代码库为 MIT License，学术与商业使用均无
+   限制；但含标注的训练数据以及用这些数据训练的模型，仅限非商业研究用途，
+   手动下载与 Python 库自动下载同样受此约束。buffalo_l、antelopev2、
+   buffalo_s、buffalo_m 等开源模型包用于商业产品、SaaS API 或企业生产部署，
+   需向 InsightFace AI Technology Limited 单独取得商业模型授权。
+   官方联系入口：recognition-oss-pack@insightface.ai
+
+4. AdaFace、MagFace 及其他第三方模型、数据集的代码许可、权重许可与训练
+   数据许可相互独立，使用前请逐项核对各自官方发布页与许可文件。
+
+5. 人脸图像与特征属于高度敏感的个人身份相关数据。使用本系统采集、存储、
+   处理人脸信息前，应取得适当授权，并遵守适用的个人信息保护法规
+   （如 PIPL、GDPR）。本许可不构成任何数据处理活动的法律授权。
+
+6. 本系统不提供活体检测能力；静态照片的相似度不能证明采集对象为现场真人。

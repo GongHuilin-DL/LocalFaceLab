@@ -1,0 +1,10 @@
+[project]
+name = "facelab"
+version = "0.1.0"
+description = "LocalFaceLab - local face recognition workbench"
+requires-python = ">=3.10"
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+[tool.ruff]
+line-length = 110

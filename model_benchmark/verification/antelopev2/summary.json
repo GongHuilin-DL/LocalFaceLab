@@ -1,0 +1,19 @@
+{
+  "pipeline": "antelopev2",
+  "pairs_total": 6000,
+  "pairs_evaluated": 5958,
+  "pairs_excluded": 42,
+  "elapsed_sec": 349.607,
+  "tar_far_0p001": 0.9739,
+  "thr_far_0p001": 0.2257,
+  "tar_far_0p01": 0.9739,
+  "thr_far_0p01": 0.157,
+  "tar_far_0p1": 0.9792,
+  "thr_far_0p1": 0.0883,
+  "eer": 0.0245,
+  "eer_threshold": 0.1347,
+  "accuracy_best": 0.9852,
+  "accuracy_threshold": 0.4017,
+  "sim_mean_pos": 0.6826,
+  "sim_mean_neg": 0.0037
+}

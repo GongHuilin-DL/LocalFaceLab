@@ -1,0 +1,102 @@
+  # LocalFaceLab 模型注册表（阶段 1）
+  models_dir: models/recognition
+  api:
+    host: 127.0.0.1
+    port: 8000
+    max_upload_mb: 20
+    max_image_side: 2000
+    verify_threshold: 0.35        # 占位值！必须用阶段 1 评测结果标定后替换
+    default_pipeline: buffalo_l
+  quality:                        # 传入 vision/quality.assess_face 的阈值
+    det_score_min: 0.50
+    interocular_min_px: 28.0
+    sharpness_min: 35.0
+    yaw_ratio_max: 0.30
+  insightface_packages:
+    buffalo_l:
+      url: https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip
+      sha256: ""                  # 首次下载后脚本会打印真实值，回填后启用强校验
+      det_model: det_10g.onnx
+      rec_model: w600k_r50.onnx
+    antelopev2:
+      url: https://github.com/deepinsight/insightface/releases/download/v0.7/antelopev2.zip
+      sha256: ""
+      det_model: scrfd_10g_bnkps.onnx
+      rec_model: glintr100.onnx
+  detectors:
+    scrfd_10gf_default:
+      kind: insightface
+      package: buffalo_l
+      det_model: det_10g.onnx
+      det_size: [640, 640]
+      det_thresh: 0.5
+      providers: [CUDAExecutionProvider, CPUExecutionProvider]
+  embedders:
+    arcface_r50_buffalo_l:
+      kind: insightface           # 原生预处理: RGB, (x-127.5)/127.5
+      package: buffalo_l
+      rec_model: w600k_r50.onnx
+      providers: [CUDAExecutionProvider, CPUExecutionProvider]
+    arcface_r100_antelopev2:
+      kind: insightface
+      package: antelopev2
+      rec_model: glintr100.onnx
+      providers: [CUDAExecutionProvider, CPUExecutionProvider]
+    adaface_r101_glint360k:
+      kind: torch                 # AdaFace 官方代码为 BGR、(x-127.5)/127.5，不做通道交换
+      framework: adaface
+      arch: ir_101
+      code_path: third_party/AdaFace
+      weights: models/recognition/adaface/glint360k_cosface_r101_fp16_0.1.pth
+      color_order: bgr
+      mean: 127.5
+      std: 127.5
+    magface_r100:
+      kind: torch
+      framework: magface
+      arch: iresnet100
+      code_path: third_party/MagFace
+      weights: models/recognition/magface/iresnet100_ms1mv3.pth  # 按实际下载文件名修改
+      color_order: rgb            # TODO: 用官方 inference 脚本核对后才能信任结果
+      mean: 127.5
+      std: 127.5
+  pipelines:                      # 阶段 1 评测的"检测器+识别器"组合
+    buffalo_l:
+      detector: scrfd_10gf_default
+      embedder: arcface_r50_buffalo_l
+    antelopev2:
+      detector: scrfd_10gf_default
+      embedder: arcface_r100_antelopev2
+    adaface_r101_scrfd:
+      detector: scrfd_10gf_default
+      embedder: adaface_r101_glint360k
+    magface_r100_scrfd:
+      detector: scrfd_10gf_default
+      embedder: magface_r100
+  # ---- Phase 2/3 additions ----
+  search:
+    match_threshold: 0.40       # >= 视为匹配（占位值，待自建数据标定）
+    candidate_threshold: 0.30   # 低于此值不作为候选返回
+    top_k: 10
+    aggregation: max            # max | mean | topk_mean
+    topk_mean_k: 3
+    min_quality_score: 0.20     # 质量门槛，低于则拒识
+  storage:
+    db_path: data/database/facelab.sqlite3
+    samples_dir: data/samples
+    pending_dir: data/samples/_pending
+    indexes_dir: data/indexes
+    videos_dir: data/videos
+  # ---- Phase 6 additions ----
+  security:
+    auth_enabled: true        # 设为 false 时完全放行（仅限本机开发）
+    token_ttl_hours: 12
+    bootstrap_username: admin
+  ingest:
+    dedup_enabled: true       # 视频抽帧近重复人脸抑制
+    dedup_threshold: 0.85
+    pending_retention_days: 30
+    max_faces_per_video_task: 2000
+  storage:
+    backups_dir: data/backups
+    exports_dir: data/exports

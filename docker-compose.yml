@@ -1,0 +1,10 @@
+services:
+  facelab:
+    build: .
+    container_name: facelab
+    ports: ["8000:8000"]
+    volumes:
+      - ./data:/app/data        # 数据库/样本/索引/备份
+      - ./models:/app/models    # 模型权重不进镜像（许可要求，见 DATASET_GUIDE）
+      - ./configs:/app/configs
+    restart: unless-stopped

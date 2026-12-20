@@ -1,0 +1,19 @@
+{
+  "pipeline": "buffalo_l",
+  "pairs_total": 6000,
+  "pairs_evaluated": 5958,
+  "pairs_excluded": 42,
+  "elapsed_sec": 4210.551,
+  "tar_far_0p001": 0.9739,
+  "thr_far_0p001": 0.2069,
+  "tar_far_0p01": 0.9752,
+  "thr_far_0p01": 0.142,
+  "tar_far_0p1": 0.9789,
+  "thr_far_0p1": 0.0786,
+  "eer": 0.0238,
+  "eer_threshold": 0.1223,
+  "accuracy_best": 0.9852,
+  "accuracy_threshold": 0.342,
+  "sim_mean_pos": 0.6519,
+  "sim_mean_neg": 0.0043
+}
