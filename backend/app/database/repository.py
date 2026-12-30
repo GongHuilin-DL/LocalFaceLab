@@ -11,7 +11,7 @@ import threading
 from datetime import datetime
 
 import numpy as np
-from sqlalchemy import func, select, and_, not_, or_
+from sqlalchemy import func, select, and_, not_, or_, text
 
 from app.database.models import (
     AuditLog, FaceEmbedding, FaceSample, Identity, Setting, gen_id, utcnow,
@@ -36,8 +36,42 @@ def set_setting(session, key, value):
         row.value = v
 
 
+# 计数器不能只靠 settings：备份恢复 / 身份包导入 / 历史数据可能带来更大的
+# index_key，若计数器落后，分配出的 key 会撞 face_embeddings.index_key 唯一约束。
+# 因此每次分配都取 max(计数器+1, 库内 max(index_key)+1)，由 SQLite 原子完成。
+_KEY_UPSERT = text(
+    "INSERT INTO settings(key, value) "
+    "SELECT 'index.next_key', CAST(COALESCE(MAX(index_key), 0) + 1 AS TEXT) "
+    "FROM face_embeddings WHERE true "
+    "ON CONFLICT(key) DO UPDATE SET value = CAST("
+    "MAX(CAST(value AS INTEGER) + 1, "
+    "(SELECT COALESCE(MAX(index_key), 0) + 1 FROM face_embeddings)) AS TEXT) "
+    "RETURNING CAST(value AS INTEGER)"
+)
+
+
 def next_index_key(session) -> int:
+    """全局唯一 index_key 分配（FAISS id 与 DB 行一一对应）。
+
+    原实现在进程锁内用「当前 session 读 setting → +1 → 写回」，
+    并发事务（视频任务线程 + API 请求）各自读到相同旧值时会分配重复 key，
+    进而触发 FaceEmbedding.index_key 唯一约束冲突 / FAISS id 串位；
+    计数器落后于库内已有 key（恢复备份后）也会造成同样的冲突。
+    现改为在调用方事务内以 SAVEPOINT 执行 SQLite 原子 UPSERT ... RETURNING，
+    由数据库写锁串行化，且不额外开启连接。
+    """
     with _key_lock:
+        try:
+            # 与调用方共用同一连接/事务：独立连接会再次触发 engine 的
+            # connect 事件（PRAGMA journal_mode=WAL），在有活动写事务时
+            # 切换日志模式会导致 "database disk image is malformed"。
+            # SAVEPOINT 保证 UPSERT 失败时不影响外层事务。
+            with session.begin_nested():
+                value = session.execute(_KEY_UPSERT).scalar()
+            if value is not None:
+                return int(value)
+        except Exception:  # noqa: BLE001  SQLite < 3.35 无 RETURNING 时降级
+            pass
         cur = int(get_setting(session, "index.next_key", 0)) + 1
         set_setting(session, "index.next_key", cur)
         return cur
@@ -209,6 +243,10 @@ def parse_audit_expr(expr: str):
 
     def take():
         nonlocal pos
+        if pos >= len(tokens):
+            # 悬空运算符（如 "action="）/ 括号未闭合时不能抛 IndexError，
+            # 端点只会把 ValueError 映射成 400，IndexError 会变成 500。
+            raise ValueError("表达式意外结束（缺少值或右括号）")
         t = tokens[pos]
         pos += 1
         return t

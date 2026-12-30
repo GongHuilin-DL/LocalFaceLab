@@ -52,6 +52,7 @@ class FakeFaceService:
 def env(tmp_path):
     cfg = AppConfig()
     cfg.data_dir = tmp_path
+    cfg.db_path = tmp_path / "database" / "t.sqlite3"   # 隔离：否则会复用仓库真实 data/ 下的库
     cfg.samples_dir = tmp_path / "samples"
     cfg.pending_dir = tmp_path / "pending"
     cfg.indexes_dir = tmp_path / "idx"
@@ -62,7 +63,8 @@ def env(tmp_path):
     im = IndexManager(cfg)
     svc = IdentityService(cfg, FakeFaceService(), im)
     yield cfg, dbsession.SessionLocal(), svc, im
-    dbsession._engine.dispose()
+    if getattr(dbsession, "_engine", None) is not None:
+        dbsession._engine.dispose()
 
 
 def test_enroll_assign_delete_cascade(env):

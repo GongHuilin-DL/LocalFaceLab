@@ -83,6 +83,9 @@ def _wait_status(task_id, statuses, timeout=10.0):
     try:
         deadline = time.time() + timeout
         while time.time() < deadline:
+            # 同一 session 的 identity map 会缓存 TaskRecord（expire_on_commit=False），
+            # 不 expire 就永远看不到后台线程提交的状态变化。
+            dl.expire_all()
             t = dl.get(TaskRecord, task_id)
             if t is not None and t.status in statuses:
                 return t

@@ -117,14 +117,24 @@ class ClusterService:
     # ---------- 内部工具 ----------
 
     def _resolve_model_id(self, session: Session, model_id: str | None) -> str:
+        """特征命名空间的唯一来源 = 管线名（FaceService.active_name）。
+
+        原实现返回 pipe.embedder.model_id（如 arcface_r50_buffalo_l），
+        而入库路径写入的是管线名（如 buffalo_l），导致聚类默认取不到任何特征。
+        """
         if model_id:
             return model_id
+        name = getattr(self.faces, "active_name", None)
+        if name:
+            return name
         pipe = self.faces.active_pipeline_obj()
-        return pipe.embedder.model_id
+        return getattr(pipe, "model_id", None) or pipe.embedder.model_id
 
     def _video_sample_ids(self, session: Session, video_id, sample_ids) -> list[str]:
         if sample_ids:
-            return list(dict.fromkeys(sample_ids))   # 去重保序
+            return list(dict.fromkeys(sample_ids))   # 去重保序（优先于 video_id）
+        if sample_ids == [] and not video_id:
+            return []                                # 显式空批 = 空跑（smoke 契约：200 + 空 groups）
         if not video_id:
             raise ValueError("需要提供 video_id 或 sample_ids 之一")
         # 语义对齐：pending = identity_id IS NULL（模型无 status 列）。
@@ -218,6 +228,15 @@ class ClusterService:
                       model_id: str | None = None) -> dict:
         ids = self._video_sample_ids(session, video_id, sample_ids)
         mid = self._resolve_model_id(session, model_id)
+        if not ids:
+            return {"scope": "video", "video_id": video_id, "model_id": mid,
+                    "params": {"similarity_threshold": float(sim_threshold),
+                               "min_cluster_size": int(min_size)},
+                    "stats": {"n_samples": 0, "n_clusters": 0, "n_noise": 0,
+                              "n_missing": 0},
+                    "missing": [], "groups": [],
+                    "noise": {"label": -1, "size": 0, "sample_ids": [],
+                              "preview": [], "samples": []}}
         ordered, vecs, missing = self._collect(session, ids, mid)
         labels = cluster_vectors(vecs, sim_threshold, min_size)
         infos = self._sample_infos(session, ordered)
@@ -420,41 +439,58 @@ class ClusterService:
     def reextract(self, session: Session, pipeline_name: str,
                   identity_ids=None, overwrite: bool = False,
                   limit: int = MAX_REEXTRACT, pipe=None) -> dict:
-        """对已有 active 样本，用指定管线的 embedder 重新提取特征（upsert）。
+        """对已有 active 样本，用指定管线的 embedder 补齐/重提特征（upsert）。
 
-        索引同步（对齐 identity_service 的调用约定）：
-        - 新特征：批收集 (index_key, vector) → indexes.add(mid, keys, vecs)
-        - 覆盖已有特征：旧 key 先 remove 再以同 key 写入新向量（避免 FAISS 残留旧向量）
+        核心约定：**特征的 model_id = 管线名**（与 FaceService.active_name、
+        IdentityService._store_face 一致）。识别/比对/聚类都按管线名查 FAISS，
+        若写成 embedder.model_id，迁移结果会落进一个永远查不到的命名空间。
+
+        索引同步：新特征批量 add；覆盖已有特征时旧 key 先 remove 再以同 key
+        add（FAISS IndexIDMap2 对重复 id 不会覆盖，只会追加）。同步失败显式
+        回传 index_error，避免"DB 已写、索引没写、接口却报成功"。
         """
         if pipe is None:
-            resolver = self._resolver or (
-                lambda name: self.faces.registry.build_pipeline(name))
-            pipe = resolver(pipeline_name)   # 未知管线 → ValueError → 400
+            if self._resolver is not None:
+                pipe = self._resolver(pipeline_name)
+            elif getattr(self.faces, "registry", None) is not None:
+                pipe = self.faces.registry.build_pipeline(pipeline_name)   # 未知管线 → ValueError → 400
+            else:
+                raise ValueError(f"unknown pipeline: {pipeline_name}（无可用管线解析器）")
         emb = pipe.embedder
-        mid = emb.model_id
+        mid = pipeline_name
+        embedder_id = getattr(emb, "model_id", None)
 
         q = select(FaceSample).where(FaceSample.identity_id.isnot(None))
         if identity_ids:
             q = q.where(FaceSample.identity_id.in_(list(identity_ids)))
         rows = session.scalars(q.order_by(FaceSample.created_at)).all()
-        if len(rows) > int(limit):
-            raise ValueError(f"目标样本 {len(rows)} 个，超过单次上限 {limit}；"
-                             "请用 identity_ids 分批执行")
+
+        # 历史数据兼容：旧版 reextract 把特征写在 embedder_id 命名空间，
+        # 这里把它们重挂到管线名，避免"迁移过却依然 index_empty"的僵尸数据。
+        rehomed = self._rehome_legacy_embeddings(session, embedder_id, mid)
+        rehomed_keys, rehomed_vecs = rehomed["keys"], rehomed["vecs"]
 
         existing = {r[0] for r in session.execute(
             select(FaceEmbedding.sample_id)
             .where(FaceEmbedding.model_id == mid)).all()}
+        todo = [s for s in rows if overwrite or s.id not in existing]
+        if len(todo) > int(limit):
+            raise ValueError(f"待迁移样本 {len(todo)} 个，超过单次上限 {limit}；"
+                             "请用 identity_ids 分批执行（已完成部分无需重复）")
+
         processed, skipped_have, skipped_nofile, failed = [], 0, 0, []
         add_keys, add_vecs, del_keys = [], [], []
+        add_keys.extend(rehomed_keys)
+        add_vecs.extend(rehomed_vecs)
 
         for s in rows:
             try:
+                if s.id in existing and not overwrite:
+                    skipped_have += 1
+                    continue
                 img = self._read_aligned_image(s)
                 if img is None:
                     skipped_nofile += 1
-                    continue
-                if s.id in existing and not overwrite:
-                    skipped_have += 1
                     continue
                 vec = np.asarray(emb.extract_aligned(img), dtype=np.float32).reshape(-1)
                 nrm = float(np.linalg.norm(vec))
@@ -469,25 +505,29 @@ class ClusterService:
                     session.add(FaceEmbedding(id=gen_id(), sample_id=s.id, model_id=mid,
                                               dim=int(vec.shape[0]), index_key=key,
                                               vector=vec.tobytes()))
-                    add_keys.append(key)
-                    add_vecs.append(vec)
                 else:
                     if row.index_key is None:
-                        key = repository.next_index_key(session)
-                        row.index_key = key
+                        row.index_key = repository.next_index_key(session)
                     else:
                         del_keys.append(int(row.index_key))
-                    add_keys.append(int(row.index_key))
-                    add_vecs.append(vec)
+                    key = int(row.index_key)
                     row.vector = vec.tobytes()
                     row.dim = int(vec.shape[0])
+                add_keys.append(key)
+                add_vecs.append(vec)
                 session.commit()
                 processed.append(s.id)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001  单样本失败不阻断整批
                 session.rollback()
                 failed.append({"sample_id": s.id, "error": str(e)[:200]})
 
-        try:  # 索引同步：index_key 全局唯一；keys 与 vecs 顺序一一对应
+        index_error = None
+        try:
+            if rehomed["removed_keys"]:
+                self.indexes.remove(rehomed["legacy_id"],
+                                    np.asarray(rehomed["removed_keys"], dtype="int64"))
+                if self.indexes.count(rehomed["legacy_id"]) == 0:
+                    self.indexes.drop(rehomed["legacy_id"])
             if del_keys:
                 self.indexes.remove(mid, np.asarray(del_keys, dtype="int64"))
             if add_keys:
@@ -495,22 +535,77 @@ class ClusterService:
                                  np.stack(add_vecs))
             self.indexes.save(mid)
         except Exception as e:  # noqa: BLE001
-            logger.warning("reextract: 索引同步失败（可用 /admin/reindex 重建修复）: %s", e)
+            index_error = f"{type(e).__name__}: {e}"
+            logger.error("reextract: 索引同步失败（可用 /admin/reindex 重建修复）: %s", e)
+
         return {
             "model_id": mid, "pipeline": pipeline_name,
+            "embedder_id": embedder_id,
             "processed": len(processed), "sample_ids": processed,
             "skipped_have": skipped_have, "skipped_nofile": skipped_nofile,
+            "rehomed": len(rehomed_keys),
             "failed": failed,
+            "index_synced": index_error is None, "index_error": index_error,
         }
 
+    def _rehome_legacy_embeddings(self, session: Session, legacy_id: str | None,
+                                  mid: str) -> dict:
+        """把旧版按 embedder_id 存的特征行重挂到管线名（保留 index_key）。
+
+        仅当 legacy_id 不是另一个已注册管线名时才处理，避免误伤合法命名空间。
+        """
+        empty = {"keys": [], "vecs": [], "legacy_id": legacy_id, "removed_keys": []}
+        if not legacy_id or legacy_id == mid:
+            return empty
+        if legacy_id in (self.cfg.get("pipelines") or {}):
+            return empty
+        rows = session.scalars(select(FaceEmbedding).where(
+            FaceEmbedding.model_id == legacy_id)).all()
+        if not rows:
+            return empty
+        current = {r[0] for r in session.execute(
+            select(FaceEmbedding.sample_id).where(FaceEmbedding.model_id == mid)).all()}
+        keys, vecs, removed_keys = [], [], []
+        for e in rows:
+            vec = np.frombuffer(e.vector, dtype=np.float32)
+            if e.index_key is not None:
+                removed_keys.append(int(e.index_key))
+            if e.sample_id in current:
+                session.delete(e)                 # 目标命名空间已有 → 丢弃重复行
+            else:
+                e.model_id = mid                  # 保留 index_key / vector，避免重新分配
+                if e.index_key is not None:
+                    keys.append(int(e.index_key))
+                    vecs.append(vec.astype(np.float32))
+        # 独立落盘：后续逐样本失败会 rollback，不应把重挂结果一起回滚
+        # （否则索引同步阶段会拿着已回滚的 key 写入，产生"索引有、DB 无"）。
+        session.commit()
+        logger.info("reextract: 重挂 %d 条历史特征 %s -> %s", len(rows), legacy_id, mid)
+        return {"keys": keys, "vecs": vecs, "legacy_id": legacy_id,
+                "removed_keys": removed_keys}
 
     def _read_aligned_image(self, s):
-        """定位样本的对齐图：优先 *_aligned*；单文件时按短边 <=160 启发式判断。"""
+        """定位样本的对齐图。
+
+        DB 是数据源：aligned_path 是相对 data_dir 的精确路径，且真实布局为
+        samples/<identity_id>/<sid>.aligned.jpg、待分配样本在 samples/_pending/。
+        原实现只在 samples_dir 顶层 glob(f"{s.id}*")，永远匹配不到子目录文件，
+        导致所有样本被计为 skipped_nofile，迁移实际 0 处理。
+        """
         import cv2
+        root = self.cfg.data_dir.resolve()
+        rel = getattr(s, "aligned_path", None)
+        if rel:
+            p = (self.cfg.data_dir / rel).resolve()
+            if p.is_relative_to(root) and p.exists():
+                img = cv2.imread(str(p))
+                if img is not None:
+                    return img
+        # 兼容历史/外部导入的目录布局，保留启发式兜底
         d = self.cfg.samples_dir
         if not d.exists():
             return None
-        cands = sorted(d.glob(f"{s.id}*"))
+        cands = sorted(d.glob(f"{s.id}*")) + sorted(d.glob(f"*/{s.id}*"))
         if not cands:
             return None
         aligned = [p for p in cands if "aligned" in p.stem.lower()]

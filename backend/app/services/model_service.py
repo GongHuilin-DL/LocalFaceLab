@@ -72,5 +72,6 @@ class ModelService:
         except Exception:
             ready, consistent = None, None
         return {"id": model_id, "pipeline": model_id, "detector": detector,
-                "embedder": embedder, "embeddings": n, "index_ready": ready,
-                "consistent": consistent}
+                "embedder": embedder, "active": model_id == self.face.active_name,
+                "embeddings": n, "index_count": self.indexes.count(model_id),
+                "index_ready": ready, "consistent": consistent}

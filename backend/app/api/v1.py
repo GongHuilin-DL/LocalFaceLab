@@ -341,8 +341,11 @@ def _serve(request: Request, db: Session, sample_id: str, aligned: bool) -> File
         raise HTTPException(404, "sample not found")
     rel = (s.aligned_path if aligned and s.aligned_path else s.original_path)
     cfg = _cfg(request)
+    root = cfg.data_dir.resolve()
     p = (cfg.data_dir / rel).resolve()
-    if not str(p).startswith(str(cfg.data_dir.resolve())) or not p.exists():
+    # 字符串前缀判断会把 ".../data-evil/x" 误判为 ".../data" 之内的文件；
+    # 用路径级相对性判断，杜绝 sibling 目录穿越。
+    if not p.is_relative_to(root) or not p.exists():
         raise HTTPException(404, "file missing")
     return FileResponse(p)
 

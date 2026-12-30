@@ -28,18 +28,26 @@ class _FakePipeline:
 
 
 class _FakeIndexes:
+    """与 IndexManager 同签名的记录型替身（add 必须接受 vectors 第 3 参数）。"""
     def __init__(self):
-        self.added, self.saved = [], []
+        self.added, self.saved, self.removed, self.dropped = [], [], [], []
 
-    def add(self, mid, keys):
-        self.added.extend(keys)
+    def add(self, mid, keys, vectors=None):
+        self.added.append((mid, list(keys)))
+
+    def remove(self, mid, keys):
+        self.removed.append((mid, list(keys)))
 
     def save(self, mid):
         self.saved.append(mid)
 
+    def count(self, mid):
+        return sum(len(k) for m, k in self.added if m == mid)
+
+    def drop(self, mid):
+        self.dropped.append(mid)
+
     def __getattr__(self, name):
-        # IndexManager 其余接口（remove/rebuild/...）按 IdentityService 实际调用兜底为 no-op，
-        # 避免因接口名未对齐造成测试误报；接口清单确认后再收敛为显式方法。
         return lambda *a, **k: None
 
 
@@ -239,6 +247,7 @@ def test_global_cluster_split_hint(svc, env):
 
 
 def test_reextract_fake_pipeline(svc, env):
+    """迁移契约：特征命名空间 = 管线名，索引同步调用签名与 IndexManager 一致。"""
     import cv2
     session = dbsession.SessionLocal()
     try:
@@ -247,13 +256,19 @@ def test_reextract_fake_pipeline(svc, env):
             s = _mk_sample(session, identity_id=idA.id)
             img = np.full((112, 112, 3), 128, np.uint8)
             cv2.imwrite(str(env.samples_dir / f"{s.id}_aligned.jpg"), img)
+        fake_idx = svc.indexes
         res = svc.reextract(session, "fake", pipe=_FakePipeline())
         assert res["processed"] == 2 and res["failed"] == []
-        rows = session.query(FaceEmbedding).filter_by(model_id="fake-emb").all()
+        assert res["model_id"] == "fake"          # 不是 embedder_id "fake-emb"
+        assert res["index_synced"] is True
+        assert fake_idx.added and all(m == "fake" for m, _ in fake_idx.added)
+        assert sum(len(k) for _, k in fake_idx.added) >= 2
+        rows = session.query(FaceEmbedding).filter_by(model_id="fake").all()
         assert len(rows) == 2 and all(r.dim == 4 for r in rows)
         res2 = svc.reextract(session, "fake", pipe=_FakePipeline())
         assert res2["skipped_have"] == 2 and res2["processed"] == 0
         res3 = svc.reextract(session, "fake", pipe=_FakePipeline(), overwrite=True)
         assert res3["processed"] == 2
+        assert fake_idx.removed and fake_idx.removed[-1][0] == "fake"
     finally:
         session.close()

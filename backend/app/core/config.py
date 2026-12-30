@@ -67,13 +67,39 @@ class IngestSettings:
     max_faces_per_video_task: int = 2000
 
 
+def _assert_no_duplicate_keys(text: str, source: Path) -> None:
+    """PyYAML 对重复键静默取后者；这里在加载前显式报错。
+
+    历史问题：configs/models.yaml 曾出现两个 storage: 块，后者覆盖前者，
+    导致 db_path / samples_dir / indexes_dir 等 5 项成为永远不会生效的死配置
+    （恰好被 StorageSettings 的同名默认值掩盖，表面上完全正常）。
+    """
+    node = yaml.compose(text)
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, yaml.MappingNode):
+            seen: set[str] = set()
+            for k, v in cur.value:
+                key = getattr(k, "value", None)
+                if key in seen:
+                    raise ValueError(f"{source}: 配置项重复定义 {key!r}（第 {k.start_mark.line + 1} 行）；"
+                                     "请合并为单个配置块")
+                seen.add(key)
+                stack.append(v)
+        elif isinstance(cur, yaml.SequenceNode):
+            stack.extend(cur.value)
+
+
 class AppConfig:
     def __init__(self, models_yaml: Path | None = None):
         self.root = REPO_ROOT
         self.models_cfg_path = models_yaml or REPO_ROOT / "configs" / "models.yaml"
         self._models_cfg: dict[str, Any] = {}
         if self.models_cfg_path.exists():
-            self._models_cfg = yaml.safe_load(self.models_cfg_path.read_text(encoding="utf-8")) or {}
+            text = self.models_cfg_path.read_text(encoding="utf-8")
+            _assert_no_duplicate_keys(text, self.models_cfg_path)
+            self._models_cfg = yaml.safe_load(text) or {}
         self.api = ApiSettings(**(self._models_cfg.get("api") or {}))
         self.quality = QualitySettings(**(self._models_cfg.get("quality") or {}))
         self.search = SearchSettings(**(self._models_cfg.get("search") or {}))

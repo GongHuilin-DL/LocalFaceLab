@@ -125,9 +125,15 @@ class IndexManager:
         with self._lock:
             self._cache.clear()
 
-    def drop(self, model_id: str) -> None:
+    def ready(self, model_id: str) -> bool:
+        """索引是否已构建（磁盘文件存在且可加载）。供 ModelService.info 使用。"""
         with self._lock:
-            self._cache.pop(model_id, None)
-            p = self._path(model_id)
-            if p.exists():
-                p.unlink()
+            try:
+                return (self._cache.get(model_id) or self._load(model_id)) is not None
+            except Exception:  # noqa: BLE001  损坏的 .faiss 视为未就绪
+                return False
+
+    def consistent(self, model_id: str, expected_count: int | None = None) -> bool:
+        """索引条目数是否与数据库中的特征数一致。供 ModelService.info 使用。"""
+        n = self.count(model_id)
+        return n == int(expected_count) if expected_count is not None else n == 0

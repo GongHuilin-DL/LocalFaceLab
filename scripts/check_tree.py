@@ -62,10 +62,10 @@ CHECKS = [
     (f"{FE}/pages/Admin.vue",
      ["用户管理", "审计日志", "身份包", "sysFlat"],
      [], []),
-    (f"{FE}/pages/Help.vue", ["使用帮助", "角色与权限"], [], []),
+    (f"{FE}/pages/Help.vue", ["使用帮助", "用户与角色"], [], []),
     (f"{FE}/pages/Camera.vue", ["自动识别", "onDeactivated"], [], []),
     (f"{FE}/pages/Settings.vue",
-     ["跨模型特征迁移", "isAdmin", "integrity_purge"],
+     ["跨模型特征迁移", "isAdmin", "/admin/integrity/purge"],
      [], []),
     (f"{FE}/pages/ImageWorkbench.vue",
      ["批量入库", "1:1", "pendingWorkbenchBlob", "canWrite"],
@@ -151,7 +151,6 @@ def check(root: Path) -> int:
             print(f"✕ 缺测试  {name}（应在根 tests/ 或 backend/tests/）")
             bad += 1
     print("\n注：静态标记核对；运行时行为以 pytest + smoke 为准。")
-    print("    FacePanel / 后端四文件 / 三份文档的 ✕ = 待融合项（见批次 22 清单）。")
     print(f"== 结果：{'全部通过' if bad == 0 else str(bad) + ' 个问题'} ==")
     return 1 if bad else 0
 
