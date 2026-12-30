@@ -25,6 +25,7 @@ ENV/
 htmlcov/
 *.log
 logs/
+!backend/app/models
 
 # ---------- 密钥与本地覆盖配置 ----------
 .env
@@ -48,6 +49,7 @@ pnpm-debug.log*
 !package-lock.json
 !pnpm-lock.yaml
 !yarn.lock
+frontend/node_modules_windows/
 
 # ---------- 敏感业务数据（禁止提交）----------
 # 身份图片、对齐图、原图、视频、待分配池、数据库、FAISS 索引
@@ -76,6 +78,9 @@ models/
 *.ckpt
 *.params
 *.mxnet
+
+# 注意根目录下models是模型权重，需要排除，但是不要把代码中的models给排除掉了
+!backend/app/models
 
 # ---------- 备份与导出包 ----------
 # 管理页「创建备份」「导出 zip」「身份包」产物可能包含人脸图片
